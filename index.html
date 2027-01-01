@@ -148,7 +148,9 @@ pre{max-height:180px}
   <p class="note">Cette URL donne accès à tes données. Elle reste sur cet iPhone : ne la partage pas.</p>
   <h2>Diagnostic</h2>
   <div class="row"><button id="scan">Tester la recherche Bluetooth</button></div>
-  <p class="note" id="scanmsg" role="status">Affiche la liste des appareils, sans se connecter. Version 2 du 1er janvier 2027.</p>
+  <p class="note" id="scanmsg" role="status">Affiche la liste des appareils, sans se connecter. Version 3 du 1er janvier 2027.</p>
+  <div class="row"><button id="oilscan">Chercher l'huile BMW</button></div>
+  <p class="note" id="oilmsg" role="status">À l'arrêt, connecté, moteur chaud. Lit le calculateur moteur sans rien modifier.</p>
   <p>Ce que la voiture dit fournir :</p>
   <table id="pids"><tbody><tr><td>Connecte-toi pour lancer l'analyse.</td><td></td></tr></tbody></table>
   <p>Commande manuelle (lecture seule) :</p>
@@ -403,7 +405,7 @@ async function start(transport, demo) {
     } catch (e) {
       if (!s.alive) return;
       log('Erreur : ' + e.message);
-      clearData();
+      clearData(); if (/refusé par le vGate/.test(e.message)) setOil('');
       if (++fails > 5) { stop(); status('Échec : ' + e.message); return; }
       status(e.message + ' : nouvel essai ' + fails + '/5');
       await sleep(2000);
@@ -441,6 +443,10 @@ async function poll(s, lost) {
   const slow = have.filter(p => !PIDS[p].fast && p !== fuel);
   let i = 0, n = 0, errors = 0;
   while (s.alive && !lost()) {
+    if (!s.demo && !(rec && rec.phase !== 'done')) {
+      if (oilAsk) { await scanOil(s); errors = 0; continue; }
+      if (oilMode && !have.includes('5C') && data['05'] && performance.now() - oilAt > 8000) { await readOil(s); continue; }
+    }
     let turn; n++;
     if (rec && rec.phase !== 'done') {
       // Mesure : priorité au régime ; les températures restent surveillées
@@ -467,6 +473,78 @@ async function poll(s, lost) {
     }
   }
 }
+
+/* ---------- Huile BMW : lecture directe du calculateur moteur (services 22 et 1A, lecture seule) ---------- */
+// Bloc 22 4000 (Siemens MSV80/MSD80) : octet 19 = liquide, octet 30 = huile, valeur x 0,75 - 48
+const OIL_KEY = 'obd-bmw-oil';
+let oilMode = '', oilAsk = false, oilAt = 0;
+try { oilMode = localStorage.getItem(OIL_KEY) || ''; } catch (e) {}
+function setOil(m) { oilMode = m; try { m ? localStorage.setItem(OIL_KEY, m) : localStorage.removeItem(OIL_KEY); } catch (e) {} }
+const oilSay = m => { $('oilmsg').textContent = m; };
+// Réassemble les trames « 612 F1 … » ; renvoie les octets utiles ou null
+function bmwBytes(text) {
+  let out = null, cur = null, need = 0, next = 1;
+  for (const line of text.split(/[\r\n]+/)) {
+    const h = line.replace(/\s/g, '').toUpperCase();
+    if (!/^612F1([0-9A-F]{2})+$/.test(h)) continue;
+    const b = h.slice(5).match(/../g).map(x => parseInt(x, 16)), type = b[0] >> 4;
+    if (type === 0) { const d = b.slice(1, 1 + (b[0] & 15)); if (d.length === (b[0] & 15) && !(d[0] === 0x7F && d[2] === 0x78)) out = d; }
+    else if (type === 1) { need = (b[0] & 15)*256 + b[1]; cur = b.slice(2); next = 1; }
+    else if (type === 2 && cur) {
+      if ((b[0] & 15) !== next) { cur = null; continue; }
+      next = (next + 1) & 15; cur.push(...b.slice(1));
+      if (cur.length >= need) { out = cur.slice(0, need); cur = null; }
+    }
+  }
+  return out;
+}
+function oilFrom(mode, d) {
+  const ok = v => v >= -40 && v <= 170 ? v : null;
+  if (!d || d[0] !== 0x62) return null;
+  if (mode === '22F45C') return d.length === 4 && d[1] === 0xF4 && d[2] === 0x5C ? ok(d[3] - 40) : null;
+  if (mode !== '224000' || d.length !== 47 || d[1] !== 0x40 || d[2] !== 0) return null;
+  // Contrôle : le liquide lu dans ce bloc doit correspondre à celui de l'OBD standard
+  const ref = data['05'], cool = d[19]*0.75 - 48;
+  return ref && performance.now() - ref.t < 20000 && Math.abs(cool - ref.v) <= 5 ? ok(d[30]*0.75 - 48) : null;
+}
+async function withDme(s, job) {
+  const at = async c => { const r = await s.elm.send(c); if (r.includes('?')) throw new Error(c + ' refusé par le vGate'); };
+  try {
+    for (const c of ['ATSH6F1', 'ATCEA12', 'ATCRA612', 'ATFCSH6F1', 'ATFCSD12300002', 'ATFCSM1', 'ATH1']) await at(c);
+    return await job(c => s.elm.send(c, 4000));
+  } finally {
+    // Retour à l'OBD standard ; en cas d'échec, l'erreur relance une initialisation complète
+    for (const c of ['ATH0', 'ATFCSM0', 'ATCEA', 'ATSH7DF']) await at(c);
+    try { await at('ATCRA'); } catch (e) { await at('ATAR'); }
+  }
+}
+async function readOil(s) {
+  oilAt = performance.now();
+  const v = oilFrom(oilMode, bmwBytes(await withDme(s, ask => ask(oilMode))));
+  if (v != null) { supported.add('5C'); data['5C'] = {v: Math.round(v), t: performance.now()}; }
+}
+async function scanOil(s) {
+  oilAsk = false; oilSay('Recherche en cours…'); log('--- Recherche huile BMW (lecture seule) ---');
+  let hit = '', value = null, heard = false;
+  try {
+    const ref = parseMode01(await s.elm.send('0105'), '05');
+    if (ref != null) { data['05'] = {v: ref, t: performance.now()}; log('Liquide OBD : ' + ref + ' °C'); }
+    await withDme(s, async ask => {
+      for (const c of ['1A80', '224000', '22F405', '22F45C', '224402', '224408', '225822']) {
+        let raw; try { raw = await ask(c); } catch (e) { log(c + ' → ' + e.message); continue; }
+        log(c + ' → ' + raw.replace(/[\r\n]+/g, ' | '));
+        const d = bmwBytes(raw); if (d) heard = true;
+        const v = oilFrom(c, d); if (v != null && !hit) { hit = c; value = v; }
+      }
+    });
+  } catch (e) { log('Recherche huile : ' + e.message); oilSay('Recherche interrompue : ' + e.message + '. Copie le journal.'); throw e; }
+  if (hit) { setOil(hit); oilAt = 0; oilSay('Huile trouvée : ' + Math.round(value) + ' °C. Compare avec le menu caché ou une autre appli avant de t’y fier.'); log('Huile active via ' + hit); }
+  else { setOil(''); oilSay(heard ? 'Le calculateur répond, mais aucune valeur d’huile sûre. Copie le journal.' : 'Le calculateur moteur ne répond pas à cette lecture. Copie le journal.'); }
+}
+$('oilscan').onclick = () => {
+  if (!session || session.demo || !supported) return oilSay('Connecte-toi d’abord à la voiture.');
+  oilAsk = true; oilSay('Recherche en attente…');
+};
 
 /* ---------- Puissance ---------- */
 let pNow = null, aNow = 0;
