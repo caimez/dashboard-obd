@@ -1,0 +1,972 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Dashboard OBD</title>
+<style>
+:root{--bg:#0d1012;--card:#171c1f;--line:#2b3337;--txt:#eef2f1;--dim:#9aa6a8;--cold:#6cb6ff;--ok:#5fd39a;--hot:#ff6b57;--acc:#f3b54a}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--txt);font:16px/1.4 -apple-system,system-ui,sans-serif;-webkit-text-size-adjust:100%;padding:env(safe-area-inset-top) 0 calc(72px + env(safe-area-inset-bottom))}
+header,main{max-width:900px;margin:auto;padding:12px 16px}
+header{display:flex;gap:8px;align-items:center}
+#status{flex:1;color:var(--dim);font-size:14px;min-width:0}
+button{font:inherit;font-weight:600;min-height:44px;padding:0 16px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--txt)}
+button.main{background:var(--acc);border-color:var(--acc);color:#1b1405}
+button:focus-visible,input:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.tile{background:var(--card);border-radius:14px;padding:14px;min-width:0}
+.wide{grid-column:1/-1}
+.lab{color:var(--dim);font-size:14px}
+.val{font-size:54px;font-weight:650;line-height:1.1;font-variant-numeric:tabular-nums;white-space:nowrap}
+.val small{font-size:18px;color:var(--dim);font-weight:500;margin-left:4px}
+.mini .val{font-size:32px}
+.state{font-weight:600;min-height:1.4em}
+.bar{height:8px;background:var(--line);border-radius:4px;overflow:hidden;margin-top:10px}
+.bar i{display:block;height:100%;width:0;background:currentColor}
+.cold{color:var(--cold)}.ok{color:var(--ok)}.hot{color:var(--hot)}.none{color:var(--dim)}
+.tile.alert{box-shadow:inset 0 0 0 2px var(--hot)}
+nav{position:fixed;inset:auto 0 0;background:var(--bg);border-top:1px solid var(--line);display:flex;padding-bottom:env(safe-area-inset-bottom)}
+nav button{flex:1 1 0;min-width:0;border:0;border-radius:0;background:none;color:var(--dim);min-height:56px;padding:0 2px;font-size:13px}
+nav button[aria-selected=true]{color:var(--acc)}
+p{margin:8px 0}.note{color:var(--dim);font-size:14px}
+label{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:8px 0;border-bottom:1px solid var(--line)}
+input{font:inherit;color:var(--txt);background:var(--bg);border:1px solid var(--line);border-radius:8px;min-height:44px;padding:0 10px;width:110px}
+#cmd{width:auto;flex:1;min-width:0}
+.row{display:flex;gap:8px;margin:10px 0;flex-wrap:wrap}
+table{width:100%;border-collapse:collapse;font-size:14px}td{padding:6px 0;border-bottom:1px solid var(--line)}td:last-child{text-align:right}
+pre{background:var(--card);border-radius:10px;padding:10px;font-size:12px;white-space:pre-wrap;overflow-wrap:anywhere;max-height:320px;overflow:auto}
+#pill{font-weight:600;font-size:14px}
+#head{flex:1;min-width:0}#status{overflow:hidden;text-overflow:ellipsis}
+#banner{position:fixed;z-index:5;top:0;left:0;right:0;display:flex;gap:12px;align-items:center;background:#a32414;color:#fff;font-weight:600;padding:calc(8px + env(safe-area-inset-top)) calc(16px + env(safe-area-inset-right)) 8px calc(16px + env(safe-area-inset-left))}
+#banner.warn{background:#7a5200}#banner span{flex:1}#banner button{background:none;border-color:#fff;color:#fff}
+h2{font-size:18px;margin:24px 0 8px}
+select,input[type=text],input[type=date],input[type=password]{width:58%}
+select{font:inherit;color:var(--txt);background:var(--bg);border:1px solid var(--line);border-radius:8px;min-height:44px;padding:0 10px}
+input[type=checkbox]{width:24px;min-height:24px;accent-color:var(--acc);flex:none}
+.item{display:flex;gap:12px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)}
+.item>div{flex:1;min-width:0;overflow-wrap:anywhere}.item button{padding:0 12px;font-size:14px}
+.sw{display:inline-block;width:14px;height:4px;border-radius:2px;margin-right:6px;vertical-align:middle}
+.charts{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));margin:12px 0}
+.charts svg{width:100%;display:block;touch-action:pan-y}.charts text{fill:var(--dim);font-size:11px}
+.read{font-size:14px;min-height:2.8em}
+table.cmp td{text-align:right}table.cmp td:first-child{text-align:left}
+@media (orientation:landscape) and (min-width:600px){#tab-g .grid{grid-template-columns:repeat(4,1fr)}#tab-g .big{grid-column:span 2}#tab-g .wide{grid-column:span 2}}
+/* Téléphone en paysage : menu à gauche, tout tient sans défiler */
+@media (orientation:landscape) and (max-height:500px){
+:root{--rail:calc(92px + env(safe-area-inset-left))}
+body{padding:0 env(safe-area-inset-right) env(safe-area-inset-bottom) var(--rail)}
+header,main{max-width:none;padding:6px 12px}
+header{height:56px}
+main{padding-top:0}
+nav{inset:0 auto 0 0;width:var(--rail);flex-direction:column;border-top:0;border-right:1px solid var(--line);padding:0 0 env(safe-area-inset-bottom) env(safe-area-inset-left)}
+nav button{min-height:44px;font-size:13px}
+#tab-g .grid,#tab-p .grid{gap:8px;height:calc(100vh - 64px - env(safe-area-inset-bottom));height:calc(100dvh - 64px - env(safe-area-inset-bottom));min-height:200px;grid-template-rows:3fr 2fr}
+#tab-g .grid{grid-template-columns:repeat(12,1fr)}
+#tab-g .big,#tab-g .wide{grid-column:span 4}
+#tab-g .mini:not(.wide){grid-column:span 3}
+.tile{padding:8px 12px;display:flex;flex-direction:column;justify-content:center}
+.lab{font-size:13px}
+.val{font-size:clamp(38px,15vh,60px)}
+.mini .val{font-size:clamp(24px,9vh,36px)}
+#t-0C .val{font-size:clamp(32px,12vh,48px)}
+.val small{font-size:15px}
+.state{font-size:14px}.bar{margin-top:6px;flex:none}
+#tab-p .grid{height:auto;min-height:0;grid-template-rows:auto;grid-template-columns:2fr 1fr 1fr}
+#tab-p .wide{grid-column:auto}#tab-p .tile{min-height:120px}
+#tab-s #settings{display:grid;grid-template-columns:1fr 1fr;column-gap:24px}
+input{width:88px}#banner{left:var(--rail)}#cform{display:grid;grid-template-columns:1fr 1fr;column-gap:24px}
+pre{max-height:180px}
+}
+</style>
+</head>
+<body>
+<div id="banner" role="alert" hidden><span></span><button id="mute">Couper le son</button></div>
+<header>
+  <div id="head"><div id="status" role="status">Non connecté</div><div id="pill" class="none"></div></div>
+  <button id="demo">Démo</button>
+  <button id="connect" class="main">Connecter</button>
+</header>
+<main>
+<section id="tab-g">
+  <div class="grid">
+    <div class="tile big" id="t-05"><div class="lab">Liquide de refroid.</div><div class="val">--</div><div class="state"></div><div class="bar"><i></i></div></div>
+    <div class="tile big" id="t-5C"><div class="lab">Huile moteur</div><div class="val">--</div><div class="state"></div><div class="bar"><i></i></div></div>
+    <div class="tile wide mini" id="t-0C"><div class="lab">Régime</div><div class="val">--</div><div class="bar" style="color:var(--acc)"><i></i></div></div>
+    <div class="tile mini" id="t-0D"><div class="lab">Vitesse</div><div class="val">--</div></div>
+    <div class="tile mini" id="t-0F"><div class="lab">Air d'admission</div><div class="val">--</div></div>
+    <div class="tile mini" id="t-04"><div class="lab">Charge moteur</div><div class="val">--</div></div>
+    <div class="tile mini" id="t-42"><div class="lab">Tension</div><div class="val">--</div></div>
+  </div>
+</section>
+<section id="tab-p" hidden>
+  <div class="grid">
+    <div class="tile wide"><div class="lab">Puissance moteur estimée (accélération)</div><div class="val" id="pw">--</div></div>
+    <div class="tile mini"><div class="lab">Maximum</div><div class="val" id="pmax">--</div></div>
+    <div class="tile mini"><div class="lab">Par débit d'air</div><div class="val" id="pmaf">--</div></div>
+  </div>
+  <div class="row"><button id="arm" class="main">Préparer une mesure</button><button id="reset">Remettre le maximum à zéro</button></div>
+  <p id="recmsg" role="status">Appuie avant de rouler : l'enregistrement démarre et s'arrête seul.</p>
+  <div id="recform" hidden>
+    <label>Nom<input type="text" id="rlabel" placeholder="Avant vidange"></label>
+    <label>Remarque<input type="text" id="rnote" placeholder="Route, sens, rapport"></label>
+    <div class="row"><button id="rsave" class="main">Enregistrer</button><button id="rdrop">Jeter</button></div>
+  </div>
+  <p class="note">Mesure sur route plate, sur un seul rapport, à pleine charge, sur circuit ou route fermée. Une pente de 1 % fausse le résultat de plusieurs chevaux. Règle d'abord la masse réelle dans Réglages.</p>
+  <h2>Comparer les courbes</h2>
+  <div id="runs"></div><div id="cmp"></div>
+  <button id="copyruns" hidden>Copier les courbes choisies</button>
+</section>
+<section id="tab-t" hidden>
+  <div class="grid">
+    <div class="tile wide"><div class="lab">Coût du trajet en cours</div><div class="val" id="tcost">--</div></div>
+    <div class="tile mini"><div class="lab">Distance</div><div class="val" id="tkm">--</div></div>
+    <div class="tile mini"><div class="lab">Moyenne</div><div class="val" id="tavg">--</div></div>
+  </div>
+  <p class="note" id="tsrc"></p>
+  <h2>Trajets enregistrés</h2><p id="ttot"></p><div id="trips"></div>
+</section>
+<section id="tab-c" hidden>
+  <label>Kilométrage actuel<input type="number" inputmode="numeric" id="odo"></label>
+  <p class="note">Les trajets enregistrés s'y ajoutent. Recale-le de temps en temps sur le compteur.</p>
+  <p id="oil"></p><div id="due"></div>
+  <h2 id="cftitle">Ajouter une opération</h2>
+  <div id="cform"></div>
+  <div class="row"><button id="csave" class="main">Enregistrer</button><button id="ccancel" hidden>Annuler</button></div>
+  <p id="cmsg" role="status"></p>
+  <h2>Historique</h2><div id="maint"></div>
+</section>
+<section id="tab-s" hidden>
+  <div id="settings"></div>
+  <p class="note">Les seuils sont des repères de départ, pas des valeurs constructeur.</p>
+  <button id="testsound">Tester le son</button>
+  <h2>Sauvegarde Azure</h2>
+  <label>URL SAS du conteneur<input type="password" id="sas" autocomplete="off" placeholder="https://…blob.core.windows.net/…"></label>
+  <div class="row"><button id="syncbtn" class="main">Synchroniser</button><button id="sasdel">Oublier l'accès</button><button id="export">Exporter tout (JSON)</button></div>
+  <p id="syncmsg" role="status">Non configurée : les données restent dans ce navigateur.</p>
+  <p class="note">Cette URL donne accès à tes données. Elle reste sur cet iPhone : ne la partage pas.</p>
+  <h2>Diagnostic</h2>
+  <div class="row"><button id="scan">Tester la recherche Bluetooth</button></div>
+  <p class="note" id="scanmsg" role="status">Affiche la liste des appareils, sans se connecter. Version du 1er janvier 2027.</p>
+  <p>Ce que la voiture dit fournir :</p>
+  <table id="pids"><tbody><tr><td>Connecte-toi pour lancer l'analyse.</td><td></td></tr></tbody></table>
+  <p>Commande manuelle (lecture seule) :</p>
+  <div class="row"><input id="cmd" aria-label="Commande" placeholder="015C" autocapitalize="characters" autocomplete="off"><button id="send">Envoyer</button></div>
+  <pre id="log"></pre>
+  <button id="copy">Copier le journal</button>
+</section>
+</main>
+<nav role="tablist">
+  <button role="tab" data-tab="g" aria-selected="true">Jauges</button>
+  <button role="tab" data-tab="p" aria-selected="false">Puissance</button>
+  <button role="tab" data-tab="t" aria-selected="false">Trajets</button>
+  <button role="tab" data-tab="c" aria-selected="false">Carnet</button>
+  <button role="tab" data-tab="s" aria-selected="false">Réglages</button>
+</nav>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+/* ---------- Réglages ---------- */
+const FIELDS = {
+  coolLow:['Liquide : froid sous (°C)',70], coolHigh:['Liquide : trop chaud dès (°C)',115],
+  oilLow:['Huile : froide sous (°C)',80], oilHigh:['Huile : trop chaude dès (°C)',125],
+  mass:['Masse avec occupants (kg)',1750], cda:['SCx (m²)',0.67], crr:['Résistance au roulement',0.012],
+  loss:['Pertes de transmission (%)',18], rpmMax:['Régime maxi affiché',7000],
+  coldRpm:['Moteur froid : alerte dès (tr/min)',3000], warmMin:['Sans sonde huile : chaud après (min)',5],
+  voltLow:['Tension basse sous (V)',12.2], voltHigh:['Tension haute dès (V)',15.2],
+  price:['Prix du carburant (€/L)',1.9], conso:['Conso si non mesurable (L/100)',10], fuelCorr:['Correction conso (%)',0]
+};
+const cfg = {};
+for (const k in FIELDS) cfg[k] = FIELDS[k][1];
+try { Object.assign(cfg, JSON.parse(localStorage.getItem('obd-cfg') || '{}')); } catch (e) {}
+for (const k in FIELDS) {
+  const l = document.createElement('label'), i = document.createElement('input');
+  l.textContent = FIELDS[k][0]; i.type = 'number'; i.step = 'any'; i.inputMode = 'decimal'; i.value = cfg[k];
+  i.onchange = () => {
+    const v = parseFloat(i.value);
+    if (!(v >= 0 || (k === 'fuelCorr' && v > -50)) || (k === 'loss' && v >= 60)) { i.value = cfg[k]; return; }
+    cfg[k] = v;
+    try { localStorage.setItem('obd-cfg', JSON.stringify(cfg)); } catch (e) {}
+  };
+  l.append(i); $('settings').append(l);
+}
+
+/* ---------- PID OBD standard (mode 01) ---------- */
+const PIDS = {
+  '0C':{n:'Régime',u:'tr/min',len:2,f:b=>(b[0]*256+b[1])/4,fast:true},
+  '0D':{n:'Vitesse',u:'km/h',len:1,f:b=>b[0],fast:true},
+  '05':{n:'Liquide de refroidissement',u:'°C',len:1,f:b=>b[0]-40},
+  '5C':{n:"Température d'huile",u:'°C',len:1,f:b=>b[0]-40},
+  '0F':{n:"Air d'admission",u:'°C',len:1,f:b=>b[0]-40},
+  '04':{n:'Charge moteur',u:'%',len:1,f:b=>b[0]*100/255},
+  '10':{n:"Débit d'air",u:'g/s',len:2,f:b=>(b[0]*256+b[1])/100},
+  '33':{n:'Pression atmosphérique',u:'kPa',len:1,f:b=>b[0]},
+  '44':{n:'Richesse commandée (lambda)',u:'',len:2,f:b=>(b[0]*256+b[1])/32768},
+  '5E':{n:'Consommation moteur',u:'L/h',len:2,f:b=>(b[0]*256+b[1])/20},
+  '42':{n:'Tension',u:'V',len:2,d:1,f:b=>(b[0]*256+b[1])/1000}
+};
+function parseMode01(text, pid) {
+  const {len, f} = PIDS[pid];
+  for (const line of text.split(/[\r\n]+/)) {
+    const h = line.replace(/\s/g, '').toUpperCase();
+    if (h.startsWith('41' + pid) && h.length >= 4 + len*2) {
+      const b = [];
+      for (let i = 0; i < len; i++) b.push(parseInt(h.substr(4 + i*2, 2), 16));
+      if (b.every(Number.isFinite)) return f(b);
+    }
+  }
+  return null;
+}
+function parseSupported(text, base, set) {
+  for (const line of text.split(/[\r\n]+/)) {
+    const h = line.replace(/\s/g, '').toUpperCase();
+    if (!h.startsWith('41' + base) || h.length < 12) continue;
+    const m = parseInt(h.substr(4, 8), 16);
+    for (let i = 0; i < 32; i++)
+      if ((m >>> (31 - i)) & 1) set.add((parseInt(base, 16) + i + 1).toString(16).toUpperCase().padStart(2, '0'));
+  }
+}
+
+/* ---------- Transport Bluetooth ---------- */
+// [service, notification, écriture] : profils connus des adaptateurs ELM327 BLE
+const PROFILES = [
+  ['e7810a71-73ae-499d-8c15-faa9aef0c3f2','bef8d6c9-9c21-4c9e-b632-bd58c1009f9f','bef8d6c9-9c21-4c9e-b632-bd58c1009f9f'],
+  ...[['18f0','2af0','2af1'],['fff0','fff1','fff2'],['ffe0','ffe1','ffe1']]
+    .map(p => p.map(x => '0000' + x + '-0000-1000-8000-00805f9b34fb')) // forme longue : évite les soucis avec les codes courts
+];
+class BleTransport {
+  constructor(device) { this.device = device; }
+  async open(onData, onClose) {
+    if (!this.hooked) { this.device.addEventListener('gattserverdisconnected', () => this.onClose()); this.hooked = true; }
+    this.onClose = onClose;
+    const gatt = await this.device.gatt.connect();
+    for (const [s, n, w] of PROFILES) {
+      try {
+        const svc = await gatt.getPrimaryService(s);
+        const nc = await svc.getCharacteristic(n);
+        this.wc = w === n ? nc : await svc.getCharacteristic(w);
+        const dec = new TextDecoder();
+        nc.oncharacteristicvaluechanged = e => onData(dec.decode(e.target.value));
+        await nc.startNotifications();
+        log('Service Bluetooth : ' + s);
+        return;
+      } catch (e) {}
+    }
+    throw new Error('Adaptateur non reconnu (aucun service série trouvé)');
+  }
+  async write(str) {
+    const d = new TextEncoder().encode(str);
+    for (let i = 0; i < d.length; i += 20) {
+      const c = d.slice(i, i + 20);
+      if (this.wc.properties.write && this.wc.writeValueWithResponse) await this.wc.writeValueWithResponse(c);
+      else if (this.wc.writeValueWithoutResponse) await this.wc.writeValueWithoutResponse(c);
+      else await this.wc.writeValue(c);
+    }
+  }
+  close() { this.onClose = () => {}; try { this.device.gatt.disconnect(); } catch (e) {} }
+}
+
+/* ---------- Voiture simulée : répond comme un ELM327 ---------- */
+const demoTorque = w => 270*(1 - ((w*30/Math.PI - 4000)/5000)**2);
+class DemoTransport {
+  async open(onData) {
+    this.onData = onData; this.v = 45/3.6; this.cool = 84; this.oil = 72; this.acc = true;
+    this.last = performance.now();
+  }
+  step() {
+    const now = performance.now(); let dt = Math.min(1, (now - this.last)/1000); this.last = now;
+    const sub = 0.02;
+    for (; dt > 0; dt -= sub) {
+      const h = Math.min(sub, dt), c = cfg;
+      const res = 0.5*1.2*c.cda*this.v**2 + c.crr*c.mass*9.81;
+      const w = this.v*3.6/21*1000*Math.PI/30;
+      const fw = this.acc ? demoTorque(w)*w*(1 - c.loss/100)/this.v : -900;
+      this.v += (fw - res)/(c.mass*1.05)*h;
+      if (this.v > 130/3.6) this.acc = false;
+      if (this.v < 45/3.6) this.acc = true;
+      this.cool += (98 - this.cool)*0.03*h; this.oil += (104 - this.oil)*0.018*h;
+    }
+  }
+  async write(str) {
+    const c = str.trim().toUpperCase(); this.step();
+    const h = (n, l) => Math.max(0, Math.round(n)).toString(16).toUpperCase().padStart(l*2, '0');
+    const k = this.v*3.6, rpm = k/21*1000, w = rpm*Math.PI/30;
+    const map = {
+      '0C':()=>h(rpm*4,2),'0D':()=>h(k,1),'05':()=>h(this.cool+40,1),'5C':()=>h(this.oil+40,1),
+      '0F':()=>h(58,1),'04':()=>h(this.acc?245:35,1),'10':()=>h(this.acc?demoTorque(w)*w/735.5/1.27*100:900,2),'33':()=>h(101,1),'44':()=>h(32768,2),'42':()=>h(14100,2)
+    };
+    let r = 'OK';
+    if (c === 'ATZ' || c === 'ATI') r = 'ELM327 v2.3 (démo)';
+    else if (c === '0100') r = '4100181B0001';
+    else if (c === '0120') r = '412000002001';
+    else if (c === '0140') r = '414050000010';
+    else if (c.startsWith('01')) { const p = c.slice(2,4); r = map[p] ? '41' + p + map[p]() : 'NO DATA'; }
+    else if (!c.startsWith('AT')) r = 'NO DATA';
+    setTimeout(() => { this.onData(r.slice(0,5)); this.onData(r.slice(5) + '\r\r>'); }, 40);
+  }
+  close() {}
+}
+
+/* ---------- Dialogue ELM327 ---------- */
+class Elm {
+  constructor(t) { this.t = t; this.buf = ''; this.chain = Promise.resolve(); }
+  onData(s) {
+    this.buf += s.replace(/\0/g, '');
+    const i = this.buf.indexOf('>');
+    if (i >= 0) { const r = this.buf.slice(0, i).trim(); this.buf = ''; if (this.done) this.done(r); }
+  }
+  send(cmd, ms = 2500) {
+    const run = async () => {
+      this.buf = '';
+      let timer;
+      const p = new Promise((res, rej) => {
+        this.done = res;
+        timer = setTimeout(() => rej(new Error('Pas de réponse à ' + cmd)), ms);
+      });
+      p.catch(() => {});
+      try { await this.t.write(cmd + '\r'); return await p; }
+      catch (e) { this.done = null; await sleep(300); throw e; }
+      finally { clearTimeout(timer); this.done = null; }
+    };
+    const r = this.chain.then(run);
+    this.chain = r.catch(() => {});
+    return r;
+  }
+}
+
+/* ---------- État et session ---------- */
+let session = null, wake = null, pMax = 0;
+let data = {}, samples = [], supported = null;
+const lines = [];
+function log(s) {
+  lines.push(new Date().toLocaleTimeString('fr-FR') + '  ' + s);
+  if (lines.length > 300) lines.shift();
+  $('log').textContent = lines.join('\n'); $('log').scrollTop = 1e6;
+}
+const status = s => { $('status').textContent = s; };
+function clearData() { data = {}; samples = []; }
+
+async function start(transport, demo) {
+  stop();
+  const s = session = {t: transport, demo, alive: true, elm: null};
+  clearData(); supported = null; pMax = 0; warmSince = null; audioOn(); beginTrip(demo);
+  $('connect').textContent = demo ? 'Connecter' : 'Arrêter';
+  $('demo').textContent = demo ? 'Arrêter' : 'Démo';
+  keepAwake();
+  let fails = 0;
+  while (s.alive) {
+    let lost = false;
+    try {
+      status(demo ? 'Démo : données simulées' : 'Connexion…');
+      const elm = s.elm = new Elm(transport);
+      await transport.open(d => elm.onData(d), () => { lost = true; });
+      if (!s.alive) { transport.close(); return; }
+      await init(s);
+      fails = 0;
+      status(demo ? 'Démo : données simulées' : 'Connecté');
+      await poll(s, () => lost);
+      if (s.alive) throw new Error('Bluetooth déconnecté');
+    } catch (e) {
+      if (!s.alive) return;
+      log('Erreur : ' + e.message);
+      clearData();
+      if (++fails > 5) { stop(); status('Échec : ' + e.message); return; }
+      status(e.message + ' : nouvel essai ' + fails + '/5');
+      await sleep(2000);
+    }
+  }
+}
+function stop() {
+  if (!session) return;
+  endTrip(); cancelRec();
+  session.alive = false; session.t.close(); session = null; clearData();
+  $('connect').textContent = 'Connecter'; $('demo').textContent = 'Démo'; status('Non connecté');
+  if (wake) { wake.release().catch(() => {}); wake = null; }
+}
+async function init(s) {
+  const cmd = async (c, ms) => { const r = await s.elm.send(c, ms); log(c + ' → ' + r.replace(/\s+/g, ' ')); return r; };
+  try { await cmd('ATZ', 5000); } catch (e) { await cmd('ATI', 5000); }
+  for (const c of ['ATE0','ATL0','ATS0','ATH0','ATSP0']) await cmd(c);
+  if (!s.demo) status('Recherche du protocole…');
+  const set = new Set();
+  const r = await cmd('0100', 15000);
+  parseSupported(r, '00', set);
+  if (!set.size) throw new Error('La voiture ne répond pas (contact mis ?)');
+  if (set.has('20')) parseSupported(await cmd('0120'), '20', set);
+  if (set.has('40')) parseSupported(await cmd('0140'), '40', set);
+  await cmd('ATDP');
+  supported = set;
+  $('pids').innerHTML = '<tbody>' + Object.keys(PIDS).map(p =>
+    `<tr><td>${PIDS[p].n} (01${p})</td><td class="${set.has(p) ? 'ok' : 'none'}">${set.has(p) ? 'Disponible' : 'Non fourni'}</td></tr>`).join('') + '</tbody>';
+}
+async function poll(s, lost) {
+  const have = Object.keys(PIDS).filter(p => supported.has(p));
+  const only = l => l.filter(p => have.includes(p));
+  if (!have.length) throw new Error('Aucune donnée affichable');
+  const fuel = have.includes('5E') ? '5E' : have.includes('10') ? '10' : null;
+  const slow = have.filter(p => !PIDS[p].fast && p !== fuel);
+  let i = 0, n = 0, errors = 0;
+  while (s.alive && !lost()) {
+    let turn; n++;
+    if (rec && rec.phase !== 'done') {
+      // Mesure : priorité au régime ; les températures restent surveillées
+      turn = only(['0C','0D','0C']);
+      const run = rec.phase === 'run', list = run ? only(['04', fuel, '05', '5C']) : fuel ? [fuel, ...slow] : slow;
+      if (list.length && n % (run ? 6 : 3) === 0) turn.push(list[i++ % list.length]);
+    } else {
+      turn = only(['0C','0D']);
+      if (fuel) turn.push(fuel);
+      if (slow.length) turn.push(slow[i++ % slow.length]);
+    }
+    for (const p of turn) {
+      if (!s.alive || lost()) return;
+      try {
+        const t0 = performance.now();
+        const v = parseMode01(await s.elm.send('01' + p), p);
+        errors = 0;
+        if (v === null) continue;
+        const t = (t0 + performance.now())/2;
+        data[p] = {v, t};
+        if (p === '0D') { samples.push({t: t/1000, v: v/3.6}); power(); tripTick(t/1000, v); }
+        if (rec) recTick(p, v, t/1000);
+      } catch (e) { if (lost()) return; if (++errors >= 4) throw e; }
+    }
+  }
+}
+
+/* ---------- Puissance ---------- */
+let pNow = null, aNow = 0;
+function power() {
+  const end = samples[samples.length - 1].t;
+  samples = samples.filter(s => end - s.t <= 1.5);
+  const n = samples.length; pNow = null; aNow = 0;
+  if (n < 4 || end - samples[0].t < 0.9) return;
+  // Régression linéaire : lisse la vitesse OBD, arrondie au km/h
+  const mt = samples.reduce((a, s) => a + s.t, 0)/n, v = samples.reduce((a, s) => a + s.v, 0)/n;
+  let num = 0, den = 0;
+  for (const s of samples) { num += (s.t - mt)*(s.v - v); den += (s.t - mt)**2; }
+  const a = aNow = num/den;
+  if (v < 5 || a < 0.2) return;
+  const F = cfg.mass*1.05*a + 0.5*1.2*cfg.cda*v*v + cfg.crr*cfg.mass*9.81;
+  pNow = F*v/(1 - cfg.loss/100)/735.5;
+  pMax = Math.max(pMax, pNow);
+}
+
+/* ---------- Affichage ---------- */
+function put(el, v, unit, d = 0) {
+  el.textContent = v == null ? '--' : v.toFixed(d).replace('.', ',');
+  if (v != null) { const s = document.createElement('small'); s.textContent = unit; el.append(s); }
+}
+function fresh(p) {
+  const x = data[p];
+  return x && performance.now() - x.t < (PIDS[p].fast ? 2500 : 12000) ? x.v : null;
+}
+function temp(p, lo, hi) {
+  const el = $('t-' + p), v = fresh(p); put(el.querySelector('.val'), v, '°C');
+  let c = 'none', txt = supported && !supported.has(p) ? 'Non fourni' : 'En attente';
+  if (v != null) [c, txt] = v < lo ? ['cold','Froid'] : v >= hi ? ['hot','Trop chaud'] : ['ok','OK'];
+  const st = el.querySelector('.state'); st.className = 'state ' + c; st.textContent = txt;
+  el.querySelector('.val').className = 'val ' + c;
+  const bar = el.querySelector('.bar'); bar.className = 'bar ' + c;
+  bar.firstChild.style.width = v == null ? '0' : Math.max(0, Math.min(100, v/150*100)) + '%';
+  el.classList.toggle('alert', c === 'hot');
+}
+function render() {
+  temp('05', cfg.coolLow, cfg.coolHigh); temp('5C', cfg.oilLow, cfg.oilHigh);
+  for (const p of ['0C','0D','0F','04','42']) put($('t-' + p).querySelector('.val'), fresh(p), PIDS[p].u, PIDS[p].d);
+  $('t-0C').querySelector('i').style.width = Math.min(100, (fresh('0C') || 0)/(cfg.rpmMax || 7000)*100) + '%';
+  put($('pw'), fresh('0D') == null ? null : pNow, 'ch');
+  put($('pmax'), pMax || null, 'ch');
+  // Essence à pleine charge : environ 1,27 ch par g/s d'air
+  const maf = fresh('10'), load = fresh('04');
+  put($('pmaf'), maf != null && load > 70 ? maf*1.27 : null, 'ch');
+}
+setInterval(() => { render(); checkAlerts(); renderTrip(); }, 200);
+
+/* ---------- Interface ---------- */
+async function keepAwake() {
+  try { if (navigator.bluetooth && navigator.bluetooth.setScreenDimEnabled) navigator.bluetooth.setScreenDimEnabled(true); } catch (e) {}
+  try { if (navigator.wakeLock) wake = await navigator.wakeLock.request('screen'); } catch (e) {}
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden && session) keepAwake(); });
+$('demo').onclick = () => session && session.demo ? stop() : start(new DemoTransport(), true);
+$('connect').onclick = async () => {
+  if (session && !session.demo) return stop();
+  if (!navigator.bluetooth) return status("Bluetooth indisponible ici : ouvre cette page en HTTPS dans Bluefy.");
+  const device = await chooseDevice({acceptAllDevices: true, optionalServices: PROFILES.map(p => p[0])});
+  if (device) start(new BleTransport(device), false);
+};
+async function chooseDevice(options) {
+  try {
+    if (!session) status('Choisis le vGate dans la liste…');
+    log('Recherche Bluetooth : ' + JSON.stringify(options));
+    // Demande lancée avant tout le reste : elle doit partir directement de l'appui sur le bouton
+    const request = navigator.bluetooth.requestDevice(options);
+    audioOn();
+    const device = await request;
+    log('Appareil choisi : ' + (device.name || 'sans nom'));
+    return device;
+  } catch (e) {
+    const name = (e && e.name) || 'Erreur', msg = (e && e.message) || String(e);
+    log('Recherche arrêtée : ' + name + ' : ' + msg);
+    if (!session) status(name === 'NotFoundError' ? 'Aucun adaptateur choisi' : 'Bluetooth : ' + msg);
+    return null;
+  }
+}
+// Même demande que la page de test Google : ne fait que lister, sans se connecter
+$('scan').onclick = async () => {
+  const say = m => { $('scanmsg').textContent = m; };
+  if (!navigator.bluetooth) return say('Bluetooth indisponible ici : ouvre cette page en HTTPS dans Bluefy.');
+  say('Recherche en cours…');
+  const device = await chooseDevice({acceptAllDevices: true});
+  if (!session) status('Non connecté');
+  say(device ? 'Trouvé : ' + (device.name || 'appareil sans nom') + '. Essaie maintenant Connecter.' : 'Aucun appareil choisi. Le détail est dans le journal ci-dessous.');
+};
+/* ---------- Outils ---------- */
+function el(tag, props, ...kids) {
+  const e = Object.assign(document.createElement(tag), props || {});
+  e.append(...kids.filter(k => k != null)); return e;
+}
+const fmt = (v, d = 0) => v.toLocaleString('fr-FR', {minimumFractionDigits: d, maximumFractionDigits: d});
+const day = t => t ? new Date(t).toLocaleDateString('fr-FR') : 'date à compléter';
+const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+const live = l => l.filter(x => !x.del);
+
+/* ---------- Données : téléphone d'abord, copie sur Azure ---------- */
+const store = {runs: [], trips: [], maint: [], odo: null};
+const LISTS = ['runs', 'trips', 'maint'];
+function mergeList(a, b) {
+  const m = new Map();
+  for (const x of [...a, ...(Array.isArray(b) ? b : [])]) {
+    if (!x || typeof x.id !== 'string') continue;
+    const y = m.get(x.id); if (!y || x.u > y.u) m.set(x.id, x);
+  }
+  return [...m.values()].sort((x, y) => x.id < y.id ? -1 : 1);
+}
+function mergeIn(d) {
+  if (!d) return;
+  for (const k of LISTS) store[k] = mergeList(store[k], d[k]);
+  if (d.odo && (!store.odo || d.odo.u > store.odo.u)) store.odo = d.odo;
+}
+const snapshot = () => JSON.stringify({version: 1, odo: store.odo,
+  ...Object.fromEntries(LISTS.map(k => [k, mergeList(store[k].filter(x => !x.demo), [])]))});
+function saveLocal() {
+  try { localStorage.setItem('obd-data', snapshot()); }
+  catch (e) { $('syncmsg').textContent = 'Attention : le stockage du navigateur est plein ou bloqué. Exporte tes données.'; }
+}
+function changed() { saveLocal(); drawAll(); clearTimeout(changed.t); changed.t = setTimeout(sync, 2000); }
+function remove(kind, x) {
+  if (!confirm('Supprimer « ' + (x.label || x.type || 'ce trajet') + ' » ?')) return;
+  store[kind] = store[kind].map(y => y.id === x.id ? {id: x.id, u: Date.now(), del: true, demo: x.demo} : y);
+  changed();
+}
+try { mergeIn(JSON.parse(localStorage.getItem('obd-data') || 'null')); } catch (e) {}
+mergeIn({maint: [{id: 'huile-160700', u: 1, type: "Ajout d'huile", date: '', km: 160700, product: '5W30 Total LL04'}]});
+
+/* ---------- Synchronisation Azure Blob (jeton SAS saisi par l'utilisateur) ---------- */
+let sas = '', syncing = false, again = false;
+try { sas = localStorage.getItem('obd-sas') || ''; } catch (e) {}
+function blobUrl(raw) {
+  let u; try { u = new URL(raw); } catch (e) { throw new Error('URL invalide'); }
+  const path = u.pathname.replace(/^\/|\/$/g, '');
+  if (u.protocol !== 'https:' || !u.hostname.endsWith('.blob.core.windows.net')) throw new Error("Ce n'est pas une URL Azure Blob");
+  if (!path || path.includes('/')) throw new Error("Il faut l'URL SAS du conteneur, pas celle d'un fichier ou du compte");
+  if (/^(\$|%24)web$/i.test(path)) throw new Error('$web est public : utilise un conteneur privé');
+  if (!u.searchParams.get('sig')) throw new Error("Il manque le jeton SAS dans l'URL");
+  const sp = u.searchParams.get('sp') || '';
+  if (!/r/.test(sp) || !/w/.test(sp) || !/c/.test(sp)) throw new Error('Droits requis : Lecture, Création, Écriture');
+  const se = u.searchParams.get('se');
+  if (se && new Date(se) < new Date()) throw new Error('Jeton SAS expiré : crées-en un nouveau');
+  return {url: u.origin + '/' + path + '/dashboard.json' + u.search, se};
+}
+async function sync() {
+  if (!sas) return;
+  if (syncing) { again = true; return; }
+  syncing = true; again = false;
+  const say = m => { $('syncmsg').textContent = m; };
+  try {
+    const {url, se} = blobUrl(sas); say('Synchronisation…');
+    let ok = false;
+    for (let i = 0; i < 3 && !ok; i++) {
+      let g; try { g = await fetch(url, {cache: 'no-store'}); }
+      catch (e) { throw new Error('réseau absent ou CORS non configuré'); }
+      let remote = null, tag = null;
+      if (g.ok) { remote = await g.text(); tag = g.headers.get('ETag'); mergeIn(JSON.parse(remote)); }
+      else if (g.status !== 404) throw new Error(g.status === 403 ? 'accès refusé (jeton expiré ou droits manquants)' : 'erreur Azure ' + g.status);
+      saveLocal();
+      const body = snapshot();
+      if (body === remote) { ok = true; break; }
+      const h = {'x-ms-blob-type': 'BlockBlob', 'Content-Type': 'application/json'};
+      if (!g.ok) h['If-None-Match'] = '*'; else if (tag) h['If-Match'] = tag;
+      const p = await fetch(url, {method: 'PUT', headers: h, body}).catch(() => { throw new Error('envoi bloqué (réseau ou CORS)'); });
+      if (p.ok) ok = true;
+      else if (p.status !== 412 && p.status !== 409) throw new Error(p.status === 403 ? 'écriture refusée (droits du jeton)' : 'erreur Azure ' + p.status);
+    }
+    if (!ok) throw new Error('modifié ailleurs en même temps, réessaie');
+    say('Synchronisé à ' + new Date().toLocaleTimeString('fr-FR') + (se ? '. Accès valable jusqu’au ' + day(se) : ''));
+    drawAll();
+  } catch (e) { say('Non synchronisé : ' + e.message + '. Les données restent sur ce téléphone.'); }
+  syncing = false;
+  if (again) sync();
+}
+$('syncbtn').onclick = () => {
+  const v = $('sas').value.trim();
+  if (v) {
+    try { blobUrl(v); } catch (e) { $('syncmsg').textContent = e.message; return; }
+    sas = v; $('sas').value = '';
+    try { localStorage.setItem('obd-sas', sas); } catch (e) {}
+  }
+  if (!sas) { $('syncmsg').textContent = "Colle d'abord l'URL SAS du conteneur."; return; }
+  sync();
+};
+$('sasdel').onclick = () => {
+  sas = ''; $('sas').value = ''; try { localStorage.removeItem('obd-sas'); } catch (e) {}
+  $('syncmsg').textContent = 'Accès oublié sur ce téléphone. Les données déjà envoyées restent sur Azure.';
+};
+$('export').onclick = async () => {
+  const f = new File([snapshot()], 'dashboard-obd.json', {type: 'application/json'});
+  try { if (navigator.canShare && navigator.canShare({files: [f]})) return await navigator.share({files: [f]}); }
+  catch (e) { if (e.name === 'AbortError') return; }
+  const a = el('a', {href: URL.createObjectURL(f), download: f.name}); a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+};
+window.addEventListener('online', sync);
+
+/* ---------- Son, moteur chaud, alertes ---------- */
+let audio = null, warmSince = null, wasWarm = false;
+function audioOn() {
+  try { audio = audio || new (window.AudioContext || window.webkitAudioContext)(); audio.resume(); } catch (e) {}
+}
+function beep(freq, count) {
+  if (!audio) return;
+  try {
+    for (let i = 0; i < count; i++) {
+      const o = audio.createOscillator(), g = audio.createGain(), t = audio.currentTime + i*0.25;
+      o.frequency.value = freq; g.gain.setValueAtTime(0.35, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.18);
+      o.connect(g).connect(audio.destination); o.start(t); o.stop(t + 0.2);
+    }
+  } catch (e) {}
+}
+$('testsound').onclick = () => { audioOn(); beep(1000, 3); };
+function warmth() {
+  const oil = fresh('5C'), cool = fresh('05');
+  if (cool != null && cool >= cfg.coolLow) warmSince = warmSince || performance.now(); else if (cool != null) warmSince = null;
+  if (supported && supported.has('5C')) {
+    if (oil == null) return ['none', ''];
+    return oil >= cfg.oilLow ? ['ok', 'Moteur chaud'] : oil >= cfg.oilLow - 20 ? ['cold', 'Presque chaud'] : ['cold', 'Moteur froid'];
+  }
+  if (cool == null) return ['none', ''];
+  if (!warmSince) return ['cold', 'Moteur froid'];
+  return performance.now() - warmSince >= cfg.warmMin*60000 ? ['ok', 'Moteur chaud (estimé)'] : ['cold', 'Huile encore froide (estimé)'];
+}
+const T = {};
+const RULES = {
+  cool: {hold: 2, sev: 2, test: on => { const v = fresh('05'); return v != null && v >= cfg.coolHigh - (on ? 2 : 0) && `Liquide à ${v} °C : arrête-toi dès que possible`; }},
+  oil: {hold: 2, sev: 2, test: on => { const v = fresh('5C'); return v != null && v >= cfg.oilHigh - (on ? 2 : 0) && `Huile à ${v} °C : lève le pied`; }},
+  volt: {hold: 20, sev: 1, test: () => { const v = fresh('42'), r = fresh('0C'); return v != null && r > 500 && (v < cfg.voltLow || v >= cfg.voltHigh) && `Tension anormale : ${fmt(v, 1)} V`; }},
+  cold: {hold: 0.4, sev: 1, test: () => fresh('0C') > cfg.coldRpm && warmth()[0] === 'cold' && `Moteur froid : reste sous ${cfg.coldRpm} tr/min`}
+};
+function checkAlerts() {
+  const w = session ? warmth() : ['none', ''], now = performance.now()/1000;
+  $('pill').className = w[0]; $('pill').textContent = w[1];
+  if (w[0] === 'ok' && !wasWarm) beep(660, 1);
+  if (w[0] !== 'none') wasWarm = w[0] === 'ok';
+  let top = null;
+  for (const k in RULES) {
+    const R = RULES[k], s = T[k] = T[k] || {}, msg = session && R.test(s.on);
+    if (!msg) { T[k] = {}; continue; }
+    s.since = s.since || now;
+    if (!s.on && now - s.since >= R.hold) { s.on = true; s.beep = -99; log('Alerte : ' + msg); }
+    if (!s.on) continue;
+    s.msg = msg;
+    if (!s.mute && (s.beep < 0 || (R.sev === 2 && now - s.beep > 5))) { beep(R.sev === 2 ? 1100 : 800, R.sev === 2 ? 3 : 2); s.beep = now; }
+    if (!top || R.sev > top.sev) top = {sev: R.sev, msg, mute: s.mute};
+  }
+  $('banner').hidden = !top;
+  if (top) {
+    $('banner').className = top.sev === 2 ? '' : 'warn'; $('mute').hidden = !!top.mute || top.sev < 2;
+    const sp = $('banner').firstElementChild; if (sp.textContent !== top.msg) sp.textContent = top.msg;
+  }
+}
+$('mute').onclick = () => { for (const k in T) if (T[k].on) T[k].mute = true; };
+
+/* ---------- Trajet et coût ---------- */
+let trip = null;
+function fuelRate() { // L/h
+  const c = 1 + cfg.fuelCorr/100, e = fresh('5E');
+  if (e != null) return e*c;
+  const maf = fresh('10'); if (maf == null) return null;
+  const lam = fresh('44') || 1;
+  return maf*3600/(14.7*lam*745)*c;
+}
+function beginTrip(demo) { trip = {id: newId(), start: Date.now(), demo, km: 0, kmM: 0, l: 0, sec: 0, saved: 0}; }
+function litres(c) { return c.l + (c.km - c.kmM)*cfg.conso/100; }
+function tripTick(t, kmh) {
+  const c = trip; if (!c) return;
+  const dt = t - c.lt;
+  if (dt > 0 && dt < 10) {
+    const km = (kmh + c.lv)/2*dt/3600, f = fuelRate();
+    c.km += km; c.sec += dt;
+    if (f != null) { c.l += f*dt/3600; c.kmM += km; }
+  }
+  c.lt = t; c.lv = kmh;
+  if (!c.demo && t - c.saved > 15) { c.saved = t; try { localStorage.setItem('obd-trip', JSON.stringify(c)); } catch (e) {} }
+}
+function keepTrip(c) {
+  if (!c || !(c.km >= 0.5)) return;
+  const l = litres(c);
+  store.trips.push({id: c.id, u: Date.now(), demo: c.demo || undefined, start: c.start, sec: Math.round(c.sec), km: +c.km.toFixed(2),
+    l: +l.toFixed(2), price: cfg.price, cost: +(l*cfg.price).toFixed(2), measured: c.kmM/c.km > 0.9});
+  changed();
+}
+function endTrip() {
+  const c = trip; trip = null;
+  if (c && !c.demo) try { localStorage.removeItem('obd-trip'); } catch (e) {}
+  keepTrip(c);
+}
+function renderTrip() {
+  const c = trip, l = c ? litres(c) : 0;
+  put($('tcost'), c ? l*cfg.price : null, '€', 2); put($('tkm'), c ? c.km : null, 'km', 1);
+  put($('tavg'), c && c.km >= 0.5 ? l/c.km*100 : null, 'L/100', 1);
+  $('tsrc').textContent = !supported ? 'Le trajet commence à la connexion et s’enregistre à l’arrêt (dès 500 m).' :
+    supported.has('5E') ? 'Consommation donnée par la voiture.' : supported.has('10') ? 'Consommation estimée avec le débit d’air. Compare à la pompe, puis ajuste la correction dans Réglages.' :
+    'La voiture ne donne pas la consommation : calcul avec ta moyenne des Réglages.';
+}
+
+/* ---------- Mesure de puissance ---------- */
+let rec = null;
+const recSay = m => { $('recmsg').textContent = m; };
+function arm(msg) { rec = {phase: 'armed', r: [], s: [], load: null}; $('arm').textContent = 'Annuler la mesure'; recSay(msg || 'Prêt. À pleine charge, sur un seul rapport, de bas en haut du compte-tours. Laisse ton passager gérer l’écran.'); }
+function cancelRec() { if (rec && rec.phase !== 'done') { rec = null; $('arm').textContent = 'Préparer une mesure'; recSay('Mesure annulée.'); } }
+$('arm').onclick = () => {
+  if (rec && rec.phase !== 'done') return cancelRec();
+  if (!session || !supported) return recSay('Connecte-toi d’abord à la voiture.');
+  if (!supported.has('0C') || !supported.has('0D')) return recSay('Il faut le régime et la vitesse : la voiture ne les fournit pas.');
+  $('recform').hidden = true; arm();
+};
+function recTick(p, v, t) {
+  if (rec.phase === 'done') return;
+  if (p === '0C') rec.r.push([t, v]); else if (p === '0D') rec.s.push([t, v]);
+  else if (p === '04' && rec.phase === 'run') rec.load = Math.max(rec.load || 0, v);
+  if (rec.phase === 'armed') {
+    rec.r = rec.r.filter(x => t - x[0] < 2.5); rec.s = rec.s.filter(x => t - x[0] < 2.5);
+    const o = rec.r[0], z = rec.r[rec.r.length - 1];
+    if (o && z[0] - o[0] > 1 && z[1] - Math.min(...rec.r.map(x => x[1])) > 150 && aNow > 0.5) { rec.phase = 'run'; recSay('Mesure en cours…'); }
+    return;
+  }
+  if (p !== '0C') return;
+  const peak = Math.max(...rec.r.map(x => x[1])), old = rec.r.filter(x => t - x[0] >= 1.2).pop();
+  if (v < peak - 120 || (old && v <= old[1] + 20) || t - rec.r[0][0] > 60) finish(peak);
+}
+function finish(peak) {
+  let end = rec.r.findIndex(x => x[1] === peak), beg = 0;
+  for (let i = 0; i < end; i++) if (rec.r[i][1] <= rec.r[beg][1]) beg = i;
+  const r = rec.r.slice(beg, end + 1), t0 = r[0][0], t1 = r[r.length - 1][0];
+  const s = rec.s.filter(x => x[0] >= t0 - 0.3 && x[0] <= t1 + 0.3);
+  const par = {mass: cfg.mass, cda: cfg.cda, crr: cfg.crr, loss: cfg.loss};
+  let out; try {
+    if (rec.load != null && rec.load < 65) throw new Error('pas à pleine charge');
+    out = analyse(r, s, par);
+  } catch (e) { return arm('Mesure rejetée : ' + e.message + '. Prêt pour un nouvel essai.'); }
+  const val = p => data[p] ? +data[p].v.toFixed(1) : null;
+  rec = {phase: 'done', run: {id: newId(), u: 0, demo: session.demo || undefined, date: Date.now(), km: odoNow(), params: par, ...out,
+    cond: {iat: val('0F'), cool: val('05'), oil: val('5C'), baro: val('33')},
+    raw: {rpm: r.map(x => [+(x[0] - t0).toFixed(3), Math.round(x[1])]), kmh: s.map(x => [+(x[0] - t0).toFixed(3), x[1]])}}};
+  beep(660, 2); $('arm').textContent = 'Préparer une mesure'; $('recform').hidden = false; $('rlabel').value = ''; $('rnote').value = '';
+  recSay(`Mesure réussie : ${Math.round(out.pk[1])} ch à ${out.pk[0]} tr/min, ${Math.round(out.tq[2])} Nm à ${out.tq[0]} tr/min.`);
+}
+function analyse(r, s, c) {
+  const dur = r[r.length - 1][0] - r[0][0], span = r[r.length - 1][1] - r[0][1];
+  if (span < 1200 || dur < 2 || r.length < 10) throw new Error('trop courte (il faut au moins 1 200 tr/min de montée)');
+  // Rapport régime / vitesse : le régime, plus fin que la vitesse arrondie, sert ensuite de capteur de vitesse
+  const pairs = [];
+  for (const [t, v] of s) {
+    const j = r.findIndex(x => x[0] >= t); if (j < 1 || v < 15) continue;
+    const a = r[j - 1], b = r[j]; pairs.push([a[1] + (b[1] - a[1])*(t - a[0])/(b[0] - a[0]), v]);
+  }
+  if (pairs.length < 5) throw new Error('pas assez de points de vitesse');
+  const k = pairs.reduce((q, [a, v]) => q + a*v, 0)/pairs.reduce((q, [, v]) => q + v*v, 0);
+  if (pairs.filter(([a, v]) => Math.abs(a/(k*v) - 1) > 0.06).length > pairs.length*0.15) throw new Error('changement de rapport ou patinage détecté');
+  const pts = [];
+  for (const [t] of r) {
+    const W = r.filter(x => Math.abs(x[0] - t) <= 0.6), n = W.length;
+    if (n < 4 || W[n - 1][0] - W[0][0] < 0.45) continue;
+    const mt = W.reduce((q, x) => q + x[0], 0)/n, mr = W.reduce((q, x) => q + x[1], 0)/n;
+    let a = 0, b = 0; for (const x of W) { a += (x[0] - mt)*(x[1] - mr); b += (x[0] - mt)**2; }
+    const acc = a/b/k/3.6, v = mr/k/3.6;
+    pts.push([mr, (c.mass*1.05*acc + 0.6*c.cda*v*v + c.crr*c.mass*9.81)*v/(1 - c.loss/100)]);
+  }
+  pts.sort((a, b) => a[0] - b[0]);
+  const curve = [];
+  for (let q = Math.ceil(pts[0][0]/100)*100; q <= pts[pts.length - 1][0]; q += 100) {
+    const near = pts.filter(x => Math.abs(x[0] - q) <= 100); let w;
+    if (near.length > 2) w = near.reduce((z, x) => z + x[1], 0)/near.length;
+    else { const j = Math.max(1, pts.findIndex(x => x[0] >= q)), a = pts[j - 1], b = pts[j]; w = a[1] + (b[1] - a[1])*(q - a[0])/((b[0] - a[0]) || 1); }
+    curve.push([q, +(w/735.5).toFixed(1), +(w/(q*Math.PI/30)).toFixed(1)]);
+  }
+  if (curve.length < 8) throw new Error('courbe trop courte');
+  const max = i => curve.reduce((a, b) => b[i] > a[i] ? b : a);
+  return {curve, pk: max(1), tq: max(2)};
+}
+$('rsave').onclick = () => {
+  if (!rec || !rec.run) return;
+  const run = {...rec.run, u: Date.now(), label: $('rlabel').value.trim() || 'Mesure du ' + day(Date.now()), note: $('rnote').value.trim()};
+  store.runs.push(run); rec = null; $('recform').hidden = true; recSay('Mesure enregistrée.');
+  if (Object.keys(picked).length < 3) pick(run.id); changed();
+};
+$('rdrop').onclick = () => { rec = null; $('recform').hidden = true; recSay('Mesure jetée.'); };
+
+/* ---------- Comparaison ---------- */
+const COL = ['#3987e5', '#d95926', '#199e70'], picked = {};
+function pick(id) {
+  if (id in picked) { delete picked[id]; return true; }
+  const free = [0, 1, 2].find(i => !Object.values(picked).includes(i));
+  if (free === undefined) return false; picked[id] = free; return true;
+}
+function chosen() { return live(store.runs).filter(r => r.id in picked).sort((a, b) => a.date - b.date); }
+function drawRuns() {
+  const list = live(store.runs).sort((a, b) => b.date - a.date);
+  for (const id in picked) if (!list.some(r => r.id === id)) delete picked[id];
+  $('runs').replaceChildren(...(list.length ? list.map(r => {
+    const c = el('input', {type: 'checkbox', checked: r.id in picked, ariaLabel: 'Comparer ' + r.label});
+    c.onchange = () => { if (!pick(r.id)) alert('Trois courbes au maximum.'); drawRuns(); };
+    const sw = el('span', {className: 'sw'}); sw.style.background = r.id in picked ? COL[picked[r.id]] : 'transparent';
+    const cond = [day(r.date), r.km ? fmt(r.km) + ' km' : null, r.cond.iat != null ? 'air ' + fmt(r.cond.iat) + ' °C' : null, r.note, r.demo ? 'démo, non sauvegardée' : null].filter(Boolean).join(' · ');
+    return el('div', {className: 'item'}, c, el('div', {}, sw, r.label, el('div', {className: 'note'}, `${fmt(r.pk[1])} ch, ${fmt(r.tq[2])} Nm · ${cond}`)),
+      el('button', {onclick: () => remove('runs', r)}, 'Supprimer'));
+  }) : [el('p', {className: 'note'}, 'Aucune mesure enregistrée. Fais-en une avant et une après l’intervention.')]));
+  const sel = chosen(), box = $('cmp'); box.replaceChildren(); $('copyruns').hidden = !sel.length;
+  if (!sel.length) return;
+  const read = el('div', {className: 'read'}, 'Touche une courbe pour lire les valeurs.');
+  const at = (r, q) => r.curve.find(p => p[0] === q);
+  const show = q => { read.textContent = `${fmt(q)} tr/min : ` + sel.map(r => { const p = at(r, q); return r.label + ' ' + (p ? `${fmt(p[1])} ch, ${fmt(p[2])} Nm` : '--'); }).join(' · '); };
+  box.append(el('div', {className: 'charts'}, chart(sel, 1, 'Puissance estimée (ch)', show), chart(sel, 2, 'Couple estimé (Nm)', show)), read);
+  const ref = sel[0], sg = v => (v > 0 ? '+' : '') + fmt(v);
+  const row = (...c) => el('tr', {}, ...c.map(x => el('td', {}, x)));
+  const gap = r => {
+    const c = r.curve.map(p => [p, at(ref, p[0])]).filter(x => x[1]);
+    return r === ref ? 'référence' : c.length ? sg(c.reduce((q, [a, b]) => q + a[1] - b[1], 0)/c.length) + ' ch' : '--';
+  };
+  box.append(el('table', {className: 'cmp'}, row('Mesure', 'Max', 'Couple max', 'Écart moyen'), ...sel.map(r => row(r.label, `${fmt(r.pk[1])} ch`, `${fmt(r.tq[2])} Nm`, gap(r)))));
+  if (sel.length > 1) {
+    const w = [];
+    const spread = f => { const v = sel.map(f).filter(x => x != null); return v.length > 1 ? Math.max(...v) - Math.min(...v) : 0; };
+    if (spread(r => r.cond.iat) > 8) w.push('température d’air différente');
+    if (['mass', 'cda', 'crr', 'loss'].some(k => spread(r => r.params[k]) > 0)) w.push('réglages du véhicule différents');
+    box.append(el('p', {className: 'note'}, (w.length ? 'Attention : ' + w.join(' et ') + '. ' : '') + 'Un écart de quelques pour cent peut venir de la route ou du vent. Compare des moyennes de plusieurs passages.'));
+  }
+  const all = [...new Set(sel.flatMap(r => r.curve.map(p => p[0])))].filter(q => q % 500 === 0).sort((a, b) => a - b);
+  box.append(el('details', {}, el('summary', {}, 'Valeurs en tableau'), el('table', {className: 'cmp'}, row('tr/min', ...sel.map(r => r.label)),
+    ...all.map(q => row(fmt(q), ...sel.map(r => { const p = at(r, q); return p ? `${fmt(p[1])} ch / ${fmt(p[2])} Nm` : '--'; }))))));
+}
+function chart(sel, col, title, show) {
+  const W = 360, H = 210, L = 34, R = 8, Tp = 10, B = 24, ns = 'http://www.w3.org/2000/svg';
+  const xs = sel.flatMap(r => r.curve.map(p => p[0])), top = Math.max(...sel.flatMap(r => r.curve.map(p => p[col])));
+  const x0 = Math.floor(Math.min(...xs)/500)*500, x1 = Math.ceil(Math.max(...xs)/500)*500, st = top > 250 ? 100 : top > 100 ? 50 : 25, y1 = Math.ceil(top*1.05/st)*st;
+  const X = q => L + (q - x0)/(x1 - x0)*(W - L - R), Y = v => H - B - v/y1*(H - B - Tp);
+  const svg = document.createElementNS(ns, 'svg'); svg.setAttribute('viewBox', `0 0 ${W} ${H}`); svg.setAttribute('role', 'img'); svg.setAttribute('aria-label', title + ' selon le régime');
+  const add = (n, a, t) => { const e = document.createElementNS(ns, n); for (const k in a) e.setAttribute(k, a[k]); if (t != null) e.textContent = t; svg.append(e); return e; };
+  for (let v = 0; v <= y1; v += st) { add('line', {x1: L, x2: W - R, y1: Y(v), y2: Y(v), stroke: '#2b3337'}); add('text', {x: L - 5, y: Y(v) + 4, 'text-anchor': 'end'}, v); }
+  for (let q = Math.ceil(x0/1000)*1000; q <= x1; q += 1000) add('text', {x: X(q), y: H - 8, 'text-anchor': 'middle'}, q);
+  for (const r of sel) add('polyline', {points: r.curve.map(p => X(p[0]).toFixed(1) + ',' + Y(p[col]).toFixed(1)).join(' '), fill: 'none', stroke: COL[picked[r.id]], 'stroke-width': 2, 'stroke-linejoin': 'round'});
+  const cur = add('line', {y1: Tp, y2: H - B, x1: 0, x2: 0, stroke: '#9aa6a8', visibility: 'hidden'});
+  svg.onpointermove = svg.onpointerdown = e => {
+    const b = svg.getBoundingClientRect(), q = Math.round((x0 + ((e.clientX - b.left)/b.width*W - L)/(W - L - R)*(x1 - x0))/100)*100;
+    if (q < x0 || q > x1) return;
+    cur.setAttribute('x1', X(q)); cur.setAttribute('x2', X(q)); cur.setAttribute('visibility', 'visible'); show(q);
+  };
+  return el('div', {className: 'tile'}, el('div', {className: 'lab'}, title), svg);
+}
+$('copyruns').onclick = async () => {
+  const txt = chosen().map(r => `# ${r.label} | ${day(r.date)} | ${r.km || '?'} km | air ${r.cond.iat} °C, liquide ${r.cond.cool} °C, huile ${r.cond.oil} °C, ${r.cond.baro} kPa | masse ${r.params.mass} kg, SCx ${r.params.cda}, pertes ${r.params.loss} % | ${r.note || ''}\ntr/min;ch;Nm\n` + r.curve.map(p => p.join(';')).join('\n')).join('\n\n');
+  try { await navigator.clipboard.writeText(txt); $('copyruns').textContent = 'Copié'; } catch (e) { prompt('Copie ce texte :', txt); }
+  setTimeout(() => { $('copyruns').textContent = 'Copier les courbes choisies'; }, 2000);
+};
+
+/* ---------- Trajets et carnet ---------- */
+function odoNow() {
+  const o = store.odo; if (!o) return null;
+  return Math.round(o.km + live(store.trips).filter(t => !t.demo && t.start > o.u).reduce((a, t) => a + t.km, 0));
+}
+function drawTrips() {
+  const l = live(store.trips).sort((a, b) => b.start - a.start), sum = k => l.reduce((a, t) => a + t[k], 0);
+  $('ttot').textContent = l.length ? `Total : ${fmt(sum('km'), 1)} km, ${fmt(sum('l'), 1)} L, ${fmt(sum('cost'), 2)} €` : 'Aucun trajet pour le moment.';
+  $('trips').replaceChildren(...l.slice(0, 50).map(t => el('div', {className: 'item'}, el('div', {},
+    `${fmt(t.cost, 2)} € · ${fmt(t.km, 1)} km`, el('div', {className: 'note'}, `${new Date(t.start).toLocaleString('fr-FR', {dateStyle: 'short', timeStyle: 'short'})} · ${Math.max(1, Math.round(t.sec/60))} min · ${fmt(t.l/t.km*100, 1)} L/100${t.measured ? '' : ' (moyenne des Réglages)'}${t.demo ? ' · démo, non sauvegardé' : ''}`)),
+    el('button', {onclick: () => remove('trips', t)}, 'Supprimer'))));
+}
+const CF = {
+  type: ['Opération', null], date: ['Date', 'date'], km: ['Kilométrage', 'number'], product: ['Produit', 'text'], qty: ['Quantité (L)', 'number'],
+  cost: ['Coût (€)', 'number'], nextKm: ['À refaire à (km)', 'number'], nextDate: ['À refaire le', 'date'], note: ['Remarque', 'text']
+};
+let editing = null;
+for (const k in CF) {
+  const i = k === 'type' ? el('select', {}, ...["Ajout d'huile", 'Vidange moteur', 'Vidange boîte', 'Filtres', 'Freins', 'Pneus', 'Batterie', 'Bougies', 'Reprogrammation', 'Contrôle technique', 'Autre'].map(t => el('option', {}, t)))
+    : el('input', {type: CF[k][1]});
+  if (CF[k][1] === 'number') { i.step = 'any'; i.min = 0; i.inputMode = 'decimal'; }
+  i.id = 'c-' + k; $('cform').append(el('label', {}, CF[k][0], i));
+}
+function fillForm(m) {
+  editing = m || null;
+  for (const k in CF) $('c-' + k).value = m ? (m[k] ?? '') : k === 'type' ? "Ajout d'huile" : k === 'date' ? new Date().toLocaleDateString('sv') : k === 'km' ? (odoNow() || '') : '';
+  $('cftitle').textContent = m ? "Modifier l'opération" : 'Ajouter une opération'; $('ccancel').hidden = !m;
+}
+$('ccancel').onclick = () => fillForm();
+$('csave').onclick = () => {
+  const m = {id: editing ? editing.id : newId(), u: Date.now()};
+  for (const k in CF) { const v = $('c-' + k).value.trim(); m[k] = CF[k][1] === 'number' ? (v === '' ? null : parseFloat(v)) : v; }
+  if (!m.date && m.km == null) { $('cmsg').textContent = 'Indique au moins une date ou un kilométrage.'; return; }
+  store.maint = mergeList(store.maint, [m]); changed(); fillForm(); $('cmsg').textContent = 'Opération enregistrée.';
+};
+$('odo').onchange = () => { const v = parseFloat($('odo').value); if (v > 0) { store.odo = {km: v, u: Date.now()}; changed(); fillForm(editing); } };
+function drawMaint() {
+  const l = live(store.maint).sort((a, b) => (b.km || 0) - (a.km || 0) || (b.date > a.date ? 1 : -1)), now = odoNow();
+  if (document.activeElement !== $('odo')) $('odo').value = now ?? '';
+  const oils = l.filter(m => m.type === "Ajout d'huile" && m.km), o = oils[0];
+  let t = 'Aucun ajout d’huile noté.';
+  if (o) {
+    t = `Dernier ajout d’huile : ${o.product || 'huile'} à ${fmt(o.km)} km` + (now >= o.km && now ? `, il y a ${fmt(now - o.km)} km.` : '.');
+    const f = oils[oils.length - 1], q = oils.slice(0, -1);
+    if (q.length && o.km > f.km && q.every(m => m.qty)) t += ` Consommation : ${fmt(q.reduce((a, m) => a + m.qty, 0)/(o.km - f.km)*1000, 2)} L/1 000 km.`;
+  }
+  $('oil').textContent = t;
+  const due = l.filter(m => m.nextKm || m.nextDate).filter((m, i, a) => a.findIndex(x => x.type === m.type) === i).map(m => {
+    const late = (m.nextKm && now && now >= m.nextKm) || (m.nextDate && new Date(m.nextDate) <= new Date());
+    const soon = (m.nextKm && now && m.nextKm - now < 1000) || (m.nextDate && new Date(m.nextDate) - new Date() < 30*864e5);
+    return el('p', {className: late ? 'hot' : ''}, `${m.type} : ${late ? 'à faire maintenant' : soon ? 'bientôt' : 'prévu'} (${[m.nextKm ? fmt(m.nextKm) + ' km' : null, m.nextDate ? day(m.nextDate) : null].filter(Boolean).join(' ou ')})`);
+  });
+  $('due').replaceChildren(...due);
+  $('maint').replaceChildren(...l.map(m => el('div', {className: 'item'}, el('div', {}, m.type + (m.product ? ' : ' + m.product : ''),
+    el('div', {className: 'note'}, [m.km ? fmt(m.km) + ' km' : null, day(m.date), m.qty ? fmt(m.qty, 1) + ' L' : null, m.cost ? fmt(m.cost, 2) + ' €' : null, m.note].filter(Boolean).join(' · '))),
+    el('button', {onclick: () => { fillForm(m); $('cftitle').scrollIntoView(); }}, 'Modifier'), el('button', {onclick: () => remove('maint', m)}, 'Supprimer'))));
+}
+function drawAll() { drawRuns(); drawTrips(); drawMaint(); }
+try { const t = JSON.parse(localStorage.getItem('obd-trip') || 'null'); localStorage.removeItem('obd-trip'); keepTrip(t); } catch (e) {}
+{ const last = live(store.runs).sort((a, b) => b.date - a.date).slice(0, 2); last.reverse().forEach(r => pick(r.id)); }
+fillForm(); drawAll(); sync();
+
+$('reset').onclick = () => { pMax = 0; };
+$('send').onclick = async () => {
+  const c = $('cmd').value.replace(/\s/g, '').toUpperCase();
+  if (!c) return;
+  // Lecture seule : refuse effacement de défauts, codage, écriture et activation
+  if (!/^(01|02|03|07|09|21|22)[0-9A-F]*$/.test(c) && !/^AT(I|RV|DP|DPN)$/.test(c)) return log(c + ' : refusé (lecture seule)');
+  if (!session || !session.elm) return log('Non connecté');
+  try { log(c + ' → ' + (await session.elm.send(c, 5000)).replace(/\s+/g, ' ')); } catch (e) { log(e.message); }
+};
+$('copy').onclick = async () => {
+  try { await navigator.clipboard.writeText(lines.join('\n')); $('copy').textContent = 'Copié'; }
+  catch (e) { $('copy').textContent = 'Copie refusée : sélectionne le texte'; }
+  setTimeout(() => { $('copy').textContent = 'Copier le journal'; }, 2000);
+};
+document.querySelectorAll('nav button').forEach(b => b.onclick = () => {
+  document.querySelectorAll('nav button').forEach(x => {
+    x.setAttribute('aria-selected', x === b); $('tab-' + x.dataset.tab).hidden = x !== b;
+  });
+});
+</script>
+</body>
+</html>

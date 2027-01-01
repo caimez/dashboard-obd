@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Test BLE vGate</title>
+<style>
+  :root { color-scheme: light dark; }
+  body { font: 17px/1.45 system-ui, sans-serif; margin: 0 auto; padding: 20px 16px 40px; max-width: 640px; }
+  h1 { font-size: 24px; margin: 0 0 12px; }
+  button { font: inherit; font-weight: 600; width: 100%; min-height: 52px; margin: 6px 0; border: 0; border-radius: 10px; background: #0b5cad; color: #fff; }
+  button:disabled { opacity: .4; }
+  #etat { margin: 12px 0; font-weight: 600; }
+  dl { display: grid; grid-template-columns: 1fr auto; gap: 8px 16px; margin: 16px 0; }
+  dt, dd { margin: 0; }
+  dd { font-weight: 700; font-variant-numeric: tabular-nums; }
+  pre { font-size: 13px; white-space: pre-wrap; overflow-wrap: anywhere; border: 1px solid #8886; border-radius: 10px; padding: 12px; min-height: 140px; }
+</style>
+</head>
+<body>
+<h1>Test BLE vGate</h1>
+<button id="scan">1. Chercher et connecter</button>
+<button id="lire" disabled>2. Lire la voiture</button>
+<div id="etat" role="status"></div>
+<dl>
+  <dt>Tension batterie</dt><dd id="volt">–</dd>
+  <dt>Liquide de refroidissement</dt><dd id="temp">–</dd>
+  <dt>Régime moteur</dt><dd id="rpm">–</dd>
+</dl>
+<button id="copier">Copier le journal</button>
+<pre id="log"></pre>
+<script>
+const $ = id => document.getElementById(id);
+const log = m => { $('log').textContent += m + '\n'; };
+const etat = m => { $('etat').textContent = m; log('> ' + m); };
+
+// Services courants des adaptateurs ELM327 BLE (minuscules obligatoires).
+const SERVICES = [
+  0x18f0, 0xfff0, 0xffe0, 0x180a,
+  'e7810a71-73ae-499d-8c15-faa9aef0c3f2'
+];
+let tx = null, buffer = '', attente = null;
+
+if (!navigator.bluetooth) {
+  etat('Web Bluetooth absent : ouvre cette page dans Bluefy, pas dans Safari.');
+  $('scan').disabled = true;
+} else {
+  etat('Web Bluetooth disponible.');
+}
+
+function reception(e) {
+  buffer += new TextDecoder().decode(e.target.value);
+  if (buffer.includes('>') && attente) {
+    const r = buffer.replace(/>/g, '').replace(/[\r\n]+/g, ' ').trim();
+    buffer = '';
+    const fin = attente; attente = null;
+    fin(r);
+  }
+}
+
+async function commande(cmd, delai = 6000) {
+  buffer = '';
+  let minuterie;
+  const reponse = new Promise((ok, ko) => {
+    attente = ok;
+    minuterie = setTimeout(() => { attente = null; ko(new Error('pas de réponse à ' + cmd)); }, delai);
+  });
+  reponse.catch(() => {});
+  try {
+    const data = new TextEncoder().encode(cmd + '\r');
+    if (tx.properties.write || !tx.writeValueWithoutResponse) await tx.writeValue(data);
+    else await tx.writeValueWithoutResponse(data);
+    const r = await reponse;
+    log(cmd + ' → ' + r);
+    return r;
+  } finally { clearTimeout(minuterie); }
+}
+
+// Renvoie les octets qui suivent l'en-tête (ex. 4105), ou null.
+function octets(r, entete, n) {
+  const h = r.replace(/\s/g, '').toUpperCase();
+  const i = h.indexOf(entete);
+  if (i < 0) return null;
+  const s = h.substr(i + 4, n * 2);
+  return s.length === n * 2 && /^[0-9A-F]+$/.test(s) ? s.match(/../g).map(x => parseInt(x, 16)) : null;
+}
+
+$('scan').onclick = async () => {
+  $('scan').disabled = true; $('lire').disabled = true; tx = null;
+  try {
+    etat('Choisis le vGate dans la liste…');
+    const device = await navigator.bluetooth.requestDevice({ acceptAllDevices: true, optionalServices: SERVICES });
+    log('Appareil : ' + (device.name || 'sans nom'));
+    device.addEventListener('gattserverdisconnected', () => { tx = null; $('lire').disabled = true; etat('Déconnecté.'); });
+    etat('Connexion…');
+    const serveur = await device.gatt.connect();
+    for (const uuid of SERVICES) {
+      let service, cars;
+      try {
+        service = await serveur.getPrimaryService(uuid);
+        cars = await service.getCharacteristics();
+      } catch (e) { continue; }
+      log('Service ' + service.uuid);
+      for (const c of cars) {
+        const p = c.properties;
+        log('  ' + c.uuid + ' ' + ['read', 'write', 'writeWithoutResponse', 'notify', 'indicate'].filter(k => p[k]).join(', '));
+      }
+      if (tx || uuid === 0x180a) continue;
+      const n = cars.find(c => c.properties.notify || c.properties.indicate);
+      const w = cars.find(c => c.properties.write || c.properties.writeWithoutResponse);
+      if (n && w) {
+        try {
+          await n.startNotifications();
+          n.addEventListener('characteristicvaluechanged', reception);
+          tx = w;
+          log('  ← canal utilisé');
+        } catch (e) { log('  canal refusé : ' + e.message); }
+      }
+    }
+    if (!tx) { etat('Connecté, mais aucun canal série reconnu. Envoie-moi le journal.'); return; }
+    $('lire').disabled = false;
+    etat('Connecté. Appuie sur « Lire la voiture ».');
+  } catch (e) {
+    etat('Échec : ' + (e.message || e));
+  } finally { $('scan').disabled = false; }
+};
+
+$('lire').onclick = async () => {
+  $('lire').disabled = true;
+  try {
+    etat('Lecture…');
+    for (const c of ['ATZ', 'ATE0', 'ATL0', 'ATS0', 'ATH0', 'ATSP0']) await commande(c);
+    $('volt').textContent = await commande('ATRV');
+    await commande('0100', 15000);
+    const t = octets(await commande('0105'), '4105', 1);
+    $('temp').textContent = t ? (t[0] - 40) + ' °C' : 'non lu';
+    const r = octets(await commande('010C'), '410C', 2);
+    $('rpm').textContent = r ? Math.round((r[0] * 256 + r[1]) / 4) + ' tr/min' : 'non lu';
+    etat(t || r ? 'La voiture répond.' : 'Le vGate répond, mais pas la voiture. Vérifie le contact.');
+  } catch (e) {
+    etat('Échec : ' + (e.message || e));
+  } finally { $('lire').disabled = !tx; }
+};
+
+$('copier').onclick = async () => {
+  try { await navigator.clipboard.writeText($('log').textContent); $('copier').textContent = 'Copié'; }
+  catch (e) { $('copier').textContent = 'Copie refusée : fais une capture'; }
+  setTimeout(() => { $('copier').textContent = 'Copier le journal'; }, 2000);
+};
+</script>
+</body>
+</html>
