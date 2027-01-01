@@ -148,7 +148,7 @@ pre{max-height:180px}
   <p class="note">Cette URL donne accès à tes données. Elle reste sur cet iPhone : ne la partage pas.</p>
   <h2>Diagnostic</h2>
   <div class="row"><button id="scan">Tester la recherche Bluetooth</button></div>
-  <p class="note" id="scanmsg" role="status">Affiche la liste des appareils, sans se connecter. Version du 1er janvier 2027.</p>
+  <p class="note" id="scanmsg" role="status">Affiche la liste des appareils, sans se connecter. Version 2 du 1er janvier 2027.</p>
   <p>Ce que la voiture dit fournir :</p>
   <table id="pids"><tbody><tr><td>Connecte-toi pour lancer l'analyse.</td><td></td></tr></tbody></table>
   <p>Commande manuelle (lecture seule) :</p>
@@ -237,36 +237,67 @@ const PROFILES = [
   ...[['18f0','2af0','2af1'],['fff0','fff1','fff2'],['ffe0','ffe1','ffe1']]
     .map(p => p.map(x => '0000' + x + '-0000-1000-8000-00805f9b34fb')) // forme longue : évite les soucis avec les codes courts
 ];
+const WRITES = ['writeValueWithResponse', 'writeValueWithoutResponse', 'writeValue'];
+const limit = (p, ms, msg) => { let t; return Promise.race([p, new Promise((_, ko) => { t = setTimeout(() => ko(new Error(msg)), ms); })]).finally(() => clearTimeout(t)); };
 class BleTransport {
   constructor(device) { this.device = device; }
   async open(onData, onClose) {
     if (!this.hooked) { this.device.addEventListener('gattserverdisconnected', () => this.onClose()); this.hooked = true; }
-    this.onClose = onClose;
-    const gatt = await this.device.gatt.connect();
-    for (const [s, n, w] of PROFILES) {
+    this.onClose = onClose; this.closed = false;
+    const gatt = await limit(this.device.gatt.connect(), 15000, 'Connexion Bluetooth trop longue');
+    let found = 0;
+    // Le canal qui a déjà répondu passe en premier
+    const list = [...PROFILES].sort((x, y) => (y[0] === this.good) - (x[0] === this.good));
+    for (const [s, n, w] of list) {
+      if (this.closed) return;
+      let nc;
       try {
         const svc = await gatt.getPrimaryService(s);
-        const nc = await svc.getCharacteristic(n);
+        nc = await svc.getCharacteristic(n);
         this.wc = w === n ? nc : await svc.getCharacteristic(w);
-        const dec = new TextDecoder();
-        nc.oncharacteristicvaluechanged = e => onData(dec.decode(e.target.value));
-        await nc.startNotifications();
-        log('Service Bluetooth : ' + s);
-        return;
-      } catch (e) {}
+        this.listen(nc);
+        await limit(nc.startNotifications(), 5000, 'notifications sans réponse');
+      } catch (e) { if (nc) log('Canal ' + s.slice(0, 8) + ' : ' + ((e && e.message) || e)); continue; }
+      found++;
+      const p = this.wc.properties || {};
+      log('Canal ' + s.slice(0, 8) + ' : ' + ['read', 'write', 'writeWithoutResponse', 'notify', 'indicate'].filter(k => p[k]).join(', '));
+      const modes = WRITES.filter(m => typeof this.wc[m] === 'function' &&
+        !(m === 'writeValueWithResponse' && p.write === false) && !(m === 'writeValueWithoutResponse' && p.writeWithoutResponse === false));
+      for (const m of modes.sort((x, y) => (y === this.mode) - (x === this.mode))) {
+        if (this.closed) return;
+        const r = await this.probe(m);
+        log('  ' + m + ' → ' + r.text);
+        if (r.ok) { this.good = s; this.mode = m; this.rx = onData; return; }
+      }
     }
-    throw new Error('Adaptateur non reconnu (aucun service série trouvé)');
+    try { gatt.disconnect(); } catch (e) {}
+    throw new Error(found ? 'Le vGate est connecté mais muet : débranche-le 10 s' : 'Adaptateur non reconnu (aucun service série trouvé)');
+  }
+  // addEventListener, comme dans les exemples officiels : Bluefy peut ignorer « oncharacteristicvaluechanged »
+  listen(nc) {
+    if (this.nc) this.nc.removeEventListener('characteristicvaluechanged', this.handler);
+    this.nc = nc;
+    this.handler = e => {
+      const v = (e.target && e.target.value) || nc.value;
+      if (v && this.rx) this.rx(new TextDecoder().decode(v));
+    };
+    nc.addEventListener('characteristicvaluechanged', this.handler);
+  }
+  // Envoie ATI et regarde si quelque chose revient
+  async probe(mode) {
+    this.mode = mode; let buf = '', err = '', wake = () => {};
+    const end = new Promise(r => { wake = r; });
+    this.rx = d => { buf += d; if (buf.includes('>')) wake(); };
+    const timer = setTimeout(wake, 2500);
+    this.write('ATI\r').catch(e => { err = (e && e.message) || String(e); wake(); });
+    await end; clearTimeout(timer); this.rx = null;
+    return {ok: !!buf, text: buf ? buf.replace(/[\r\n>]+/g, ' ').trim() || 'réponse reçue' : err ? 'erreur ' + err : 'aucune réponse'};
   }
   async write(str) {
     const d = new TextEncoder().encode(str);
-    for (let i = 0; i < d.length; i += 20) {
-      const c = d.slice(i, i + 20);
-      if (this.wc.properties.write && this.wc.writeValueWithResponse) await this.wc.writeValueWithResponse(c);
-      else if (this.wc.writeValueWithoutResponse) await this.wc.writeValueWithoutResponse(c);
-      else await this.wc.writeValue(c);
-    }
+    for (let i = 0; i < d.length; i += 20) await limit(this.wc[this.mode](d.slice(i, i + 20)), 2000, 'écriture bloquée');
   }
-  close() { this.onClose = () => {}; try { this.device.gatt.disconnect(); } catch (e) {} }
+  close() { this.closed = true; this.onClose = () => {}; this.rx = null; try { this.device.gatt.disconnect(); } catch (e) {} }
 }
 
 /* ---------- Voiture simulée : répond comme un ELM327 ---------- */
@@ -512,7 +543,7 @@ async function chooseDevice(options) {
   } catch (e) {
     const name = (e && e.name) || 'Erreur', msg = (e && e.message) || String(e);
     log('Recherche arrêtée : ' + name + ' : ' + msg);
-    if (!session) status(name === 'NotFoundError' ? 'Aucun adaptateur choisi' : 'Bluetooth : ' + msg);
+    if (!session) status(name === 'NotFoundError' || msg === '2' ? 'Aucun adaptateur choisi' : 'Bluetooth : ' + msg);
     return null;
   }
 }
